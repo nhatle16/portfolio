@@ -287,7 +287,7 @@ export function SpaceShooter() {
     phase === "over" ? ["GAME OVER", `Score ${pad(score)}`] : null;
 
   return (
-    <section id="game" className="py-16 space-y-6">
+    <section id="game" className="hidden py-16 space-y-6 dark:block">{/* dark mode only */}
       <h2 className="font-grotesk text-5xl font-bold">Take a break</h2>
       {/* A retro program window: title bar, then the black-and-white game screen. */}
       <div className="mx-auto max-w-3xl rounded-xs border-2 border-border bg-black font-mono text-white shadow-[4px_4px_0_0_var(--shadow-color)]">
