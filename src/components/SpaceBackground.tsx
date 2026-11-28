@@ -20,6 +20,9 @@ const GLYPHS = [
   "//", "/* */", "<T>", "$", "@", "%", "^", "~", "!", "?:", "<<", ">>", "**", "...", "#!", "fn", "def",
   "if", "nil", "null", "true", "void", "int", "0", "1", "01", "1010", "</div>", "{ }", "[i]", "∑", "∀", "≠",
   "O(n)", "O(1)", "log n", "\\n", "%d", "git", "sudo", "$_", "|>", "</>", "async", "await", "&", "*p", "x++", "<=>", "#include", "λx", "∅", "⊕", "NaN", "0b1",
+  // AI and robots
+  "🤖", "🧠", "🦾", "👾", "✨", "💻", "🤖", "🧠", "AI", "LLM", "ML", "agent", "prompt", "tokens", "ReLU", "softmax", "∇", "σ(x)", "W·x+b", "argmax",
+  "claude", "gemini", "codex", "opus", "sonnet", "gpt", "llama", "mistral", "copilot", "cursor",
 ]
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
@@ -115,6 +118,18 @@ function fillBlob(g: CanvasRenderingContext2D, pts: number[][], dx: number) {
     g.quadraticCurveTo(p[0] + dx, p[1], m[0], m[1]);
   });
   g.fill();
+}
+
+// Even spread without clumps: split the area into a grid of about `count` cells, one point per cell,
+// jittered inside its cell. Cells are shuffled so a cut-off count doesn't leave a band empty.
+function spread(count: number, w: number, h: number) {
+  const cols = Math.max(1, Math.round(Math.sqrt((count * w) / h)));
+  const rows = Math.max(1, Math.ceil(count / cols));
+  const cells = Array.from({ length: cols * rows }, (_, i) => i).sort(() => Math.random() - 0.5).slice(0, count);
+  return cells.map((i) => ({
+    x: ((i % cols) + 0.15 + Math.random() * 0.7) * (w / cols),
+    y: (Math.floor(i / cols) + 0.15 + Math.random() * 0.7) * (h / rows),
+  }));
 }
 
 const makeCanvas = (w: number, h: number, dpr: number) => {
@@ -401,11 +416,11 @@ export function SpaceBackground() {
       const fieldH = Math.max(height, window.screen.height);
       // Three depths: far stars are small, dim and slow; near ones bigger, brighter and faster (parallax).
       const count = Math.min(MAX_STARS, Math.round((width * fieldH) / STAR_DENSITY));
-      stars = Array.from({ length: count }, () => {
+      stars = spread(count, width, fieldH).map(({ x, y }) => {
         const depth = Math.random();
         return {
-          x: Math.random() * width,
-          y: Math.random() * fieldH,
+          x,
+          y,
           r: 0.4 + depth * 1.2,
           speed: 2 + depth * 10,
           alpha: 0.35 + depth * 0.65,
@@ -415,9 +430,9 @@ export function SpaceBackground() {
         };
       });
       const shapes = Math.min(MAX_SHAPE_STARS, Math.round((width * fieldH) / SHAPE_STAR_DENSITY));
-      shapeStars = Array.from({ length: shapes }, () => ({
-        x: Math.random() * width,
-        y: Math.random() * fieldH,
+      shapeStars = spread(shapes, width, fieldH).map(({ x, y }) => ({
+        x,
+        y,
         size: 3 + Math.random() * 6,
         points: Math.random() < 0.75 ? 4 : 5, // 4 = drawn as a code symbol
         rot: Math.random() * Math.PI,
@@ -467,7 +482,7 @@ export function SpaceBackground() {
           ctx.translate(s.x, s.y);
           ctx.rotate(s.rot);
           ctx.globalAlpha *= 0.7;
-          ctx.font = `bold ${Math.round(s.size * 2.2)}px ${MONO}`;
+          ctx.font = `bold ${Math.round(s.size * 2.2 * Math.max(0.65, scale))}px ${MONO}`; // smaller on phones
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(s.glyph, 0, 0);
