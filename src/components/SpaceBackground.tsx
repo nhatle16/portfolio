@@ -2,67 +2,41 @@
 
 import { useEffect, useRef } from "react";
 
-// Dark-mode background: faint falling code streams, like a hacker-movie terminal, behind a slowly drifting, twinkling starfield with coloured star shapes, a navy nebula wash,
+// Dark-mode background, with a computer-science twist (code-symbol asteroids, rockets trailing bits, and a
+// game-engine debug overlay on ships now and then, data packets pinging between planets), over a slowly drifting, twinkling starfield with coloured star shapes, a navy nebula wash,
 // illustrated planets that bob gently, shooting stars, and the odd rocket or UFO flying across. Everything is drawn on one canvas.
 // It only runs while <html data-theme="dark">; in light mode the canvas is cleared and the loop stops.
 
-const STAR_DENSITY = 3500; // one star per this many px² of screen
-const MAX_STARS = 450;
+const STAR_DENSITY = 5500; // one star per this many px² of screen
+const MAX_STARS = 280;
 const SHOOTING_STAR_MS = [2500, 7000]; // random gap between shooting stars
 const SHIP_MS = [6000, 14000]; // random gap between spaceships
 const LOOP_TURN = 2.6; // rocket turn rate during a loop, radians per second (a full loop takes about 2.4 s)
-const SHAPE_STAR_DENSITY = 28000; // one coloured star shape per this many px²
-const MAX_SHAPE_STARS = 40;
-// Falling "hacker movie" code streams behind the stars and planets.
-const CODE_FONT = 14; // px; also the column width and row height
-// Chance an idle column starts a stream each time it re-rolls (~every 3 s); about a fifth of the columns are busy.
-// Slower streams stay on screen longer, so lowering the speed also needs a lower chance to keep the same density.
-const CODE_COLUMN_CHANCE = 0.027;
-// Real one-liners in several languages; each stream spells one out, top to bottom.
-const CODE_LINES = [
-  "def fib(n): return n if n < 2 else fib(n-1) + fib(n-2)",
-  "print(sorted(data, key=lambda x: x[1]))",
-  "import numpy as np",
-  "with open(path) as f: lines = f.readlines()",
-  "squares = [x * x for x in range(10)]",
-  "if __name__ == '__main__': main()",
-  "model.fit(X_train, y_train)",
-  "public static void main(String[] args) {",
-  "System.out.println(\"Hello, World!\");",
-  "List<String> names = new ArrayList<>();",
-  "for (int i = 0; i < n; i++) {",
-  "@Override public String toString() {",
-  "const sum = arr.reduce((a, b) => a + b, 0);",
-  "console.log(`Hello, ${name}`);",
-  "export default function App() {",
-  "const res = await fetch(url);",
-  "type User = { id: number; name: string };",
-  "useEffect(() => setReady(true), []);",
-  "#include <iostream>",
-  "std::vector<int> v = {1, 2, 3};",
-  "std::cout << \"Hello\" << std::endl;",
-  "int main() { return 0; }",
-  "template <typename T> T max(T a, T b)",
-  "fn main() { println!(\"hi\"); }",
-  "func main() { fmt.Println(\"go\") }",
-  "SELECT * FROM users WHERE id = 1;",
-  "git commit -m \"fix: off-by-one\"",
-  "while (lo <= hi) { mid = (lo + hi) / 2;",
-  "return dp[n][m];",
-  "if (node == null) return;",
-];
+const SHAPE_STAR_DENSITY = 12000; // one coloured star shape per this many px²
+const MAX_SHAPE_STARS = 95;
+// Floating "space junk" made of code symbols, slowly turning.
+const GLYPHS = [
+  "{ }", "</>", ";", "#", "&&", "||", "=>", "->", "[ ]", "( )", "!=", "===", "::", "++", "--", "λ", "0x",
+  "//", "/* */", "<T>", "$", "@", "%", "^", "~", "!", "?:", "<<", ">>", "**", "...", "#!", "fn", "def",
+  "if", "nil", "null", "true", "void", "int", "0", "1", "01", "1010", "</div>", "{ }", "[i]", "∑", "∀", "≠",
+  "O(n)", "O(1)", "log n", "\\n", "%d", "git", "sudo", "$_", "|>", "</>", "async", "await", "&", "*p", "x++", "<=>", "#include", "λx", "∅", "⊕", "NaN", "0b1",
+]
+const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
 type Star = { x: number; y: number; r: number; speed: number; alpha: number; twinkle: number; phase: number; color: string };
-type ShapeStar = { x: number; y: number; size: number; points: 4 | 5; rot: number; spin: number; phase: number; color: string };
+type ShapeStar = { x: number; y: number; size: number; points: 4 | 5; rot: number; spin: number; phase: number; color: string; glyph: string };
 type ShootingStar = { x: number; y: number; vx: number; vy: number; age: number; life: number };
 type Ship = {
   kind: "rocket" | "ufo"; x: number; y: number; vx: number; baseY: number; phase: number; age: number;
   // Rockets steer: heading/speed set the motion, turn wanders, and now and then they fly a full loop.
   heading: number; home: number; speed: number; turn: number; turnTarget: number; retarget: number;
   loopLeft: number; loopDir: number; nextLoop: number;
+  name: string; debug: number; // debug: seconds the engine-style debug overlay stays visible
 };
-type Puff = { x: number; y: number; age: number };
-type CodeStream = { x: number; y: number; speed: number; text: string; active: boolean; wait: number };
+// A data packet flying between two planets, as if they were servers on a network.
+type Packet = { from: number; to: number; age: number; dur: number; label: string; bend: number };
+const PACKET_LABELS = ["GET /api", "200 OK", "POST /data", "ping 12ms", "ACK", "SYN", "TLS 1.3", "push main", "{ json }", "SELECT *"];
+type Puff = { x: number; y: number; age: number; bit: string };
 
 // Illustrated planets, after the storybook-style reference: painted bands, land masses or craters,
 // sketchy multi-line rings, a shaded night side and a soft highlight.
@@ -445,49 +419,14 @@ export function SpaceBackground() {
         x: Math.random() * width,
         y: Math.random() * fieldH,
         size: 3 + Math.random() * 6,
-        points: Math.random() < 0.5 ? 4 : 5,
+        points: Math.random() < 0.75 ? 4 : 5, // 4 = drawn as a code symbol
         rot: Math.random() * Math.PI,
         spin: (Math.random() - 0.5) * 0.4,
         phase: Math.random() * Math.PI * 2,
         color: pick(SHAPE_COLORS),
+        glyph: pick(GLYPHS),
       }));
       planets = PLANETS.map((p) => ({ p, layers: paintPlanet(p, p.r * Math.max(0.55, scale), dpr) }));
-      codeStreams = Array.from({ length: Math.ceil(width / CODE_FONT) }, (_, i) => newStream(i * CODE_FONT, true));
-    };
-
-    let codeStreams: CodeStream[] = [];
-    // A column's stream: one line of code falling from above the screen. Idle columns wait a while, then re-roll.
-    const newStream = (x: number, initial = false): CodeStream => ({
-      x,
-      y: initial ? Math.random() * height : -Math.random() * height * 0.5,
-      speed: 28 + Math.random() * 63, // px per second
-      text: pick(CODE_LINES),
-      active: Math.random() < CODE_COLUMN_CHANCE,
-      wait: Math.random() * 6,
-    });
-
-    const drawCode = (dt: number) => {
-      ctx.font = `${CODE_FONT}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-      ctx.textBaseline = "top";
-      for (let i = 0; i < codeStreams.length; i++) {
-        const s = codeStreams[i];
-        if (!s.active) {
-          s.wait -= dt;
-          if (s.wait <= 0) codeStreams[i] = newStream(s.x); // re-roll, so CODE_COLUMN_CHANCE keeps the density
-          continue;
-        }
-        s.y += s.speed * dt;
-        // s.y is the leading (lowest) character, the line's last one; earlier characters sit above it and fade.
-        const n = s.text.length;
-        for (let j = 0; j < n; j++) {
-          const k = n - 1 - j; // distance from the leading character
-          const y = s.y - k * CODE_FONT;
-          if (s.text[j] === " " || y < -CODE_FONT || y > height) continue;
-          ctx.fillStyle = k === 0 ? "rgba(220,255,230,0.6)" : `rgba(34,197,94,${0.36 * (1 - (k / n) * 0.75)})`;
-          ctx.fillText(s.text[j], s.x, y);
-        }
-        if (s.y - s.text.length * CODE_FONT > height) codeStreams[i] = newStream(s.x);
-      }
     };
 
     let shooting: ShootingStar[] = [];
@@ -495,6 +434,7 @@ export function SpaceBackground() {
     let puffs: Puff[] = [];
     let nextShooting = 0;
     let nextShip = 0;
+    let nextDebug = 0;
 
     const drawNebula = () => {
       const glow = (fx: number, fy: number, rgb: string, a: number) => {
@@ -521,8 +461,21 @@ export function SpaceBackground() {
         const twinkle = 0.8 + 0.2 * Math.sin(t * 1.5 + s.phase);
         ctx.globalAlpha = 0.85 * twinkle;
         ctx.fillStyle = s.color;
-        starPath(ctx, s.x, s.y, s.size * twinkle, s.points, s.rot);
-        ctx.fill();
+        if (s.points === 4) {
+          // Half the shapes are code symbols drifting like asteroids.
+          ctx.save();
+          ctx.translate(s.x, s.y);
+          ctx.rotate(s.rot);
+          ctx.globalAlpha *= 0.7;
+          ctx.font = `bold ${Math.round(s.size * 2.2)}px ${MONO}`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(s.glyph, 0, 0);
+          ctx.restore();
+        } else {
+          starPath(ctx, s.x, s.y, s.size * twinkle, s.points, s.rot);
+          ctx.fill();
+        }
       }
       ctx.globalAlpha = 1;
     };
@@ -540,12 +493,67 @@ export function SpaceBackground() {
       ctx.globalAlpha = 1;
     };
 
+    const planetPos = (p: PlanetSpec, t: number) => [p.fx * width, p.fy * height + Math.sin(t * p.bob + p.fx * 10) * 6];
+
+    let packets: Packet[] = [];
+    let nextPacket = 0;
+    const spawnPacket = () => {
+      const from = Math.floor(Math.random() * PLANETS.length);
+      const to = (from + 1 + Math.floor(Math.random() * (PLANETS.length - 1))) % PLANETS.length;
+      packets.push({ from, to, age: 0, dur: 2.5 + Math.random() * 1.5, label: pick(PACKET_LABELS), bend: (Math.random() - 0.5) * 0.5 });
+    };
+    // Packets travel along a faint dashed arc, then a ring pings out from the receiving planet.
+    const drawPackets = (t: number, dt: number) => {
+      ctx.save();
+      ctx.font = `10px ${MONO}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      for (const k of packets) {
+        k.age += dt;
+        const [x0, y0] = planetPos(PLANETS[k.from], t);
+        const [x1, y1] = planetPos(PLANETS[k.to], t);
+        // Control point pushed sideways off the straight line, so the route curves.
+        const cx = (x0 + x1) / 2 - (y1 - y0) * k.bend;
+        const cy = (y0 + y1) / 2 + (x1 - x0) * k.bend;
+        const u = Math.min(1, k.age / k.dur);
+        const fade = Math.min(1, k.age * 3, (k.dur + 0.8 - k.age) * 2);
+        ctx.globalAlpha = 0.18 * fade;
+        ctx.strokeStyle = "#4ade80";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 6]);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(cx, cy, x1, y1);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (u < 1) {
+          const x = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * cx + u * u * x1;
+          const y = (1 - u) * (1 - u) * y0 + 2 * (1 - u) * u * cy + u * u * y1;
+          ctx.globalAlpha = 0.9;
+          ctx.fillStyle = "#86efac";
+          ctx.shadowColor = "#4ade80";
+          ctx.shadowBlur = 8;
+          ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+          ctx.shadowBlur = 0;
+          ctx.globalAlpha = 0.6;
+          ctx.fillText(k.label, x, y - 6);
+        } else {
+          const ping = (k.age - k.dur) / 0.8;
+          ctx.globalAlpha = 0.5 * (1 - ping);
+          ctx.beginPath();
+          ctx.arc(x1, y1, PLANETS[k.to].r * Math.max(0.55, scale) + 4 + ping * 18, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+      packets = packets.filter((k) => k.age < k.dur + 0.8);
+    };
+
     const drawPlanets = (t: number) => {
       // Fully opaque: the surface is drawn as overlapping slices, which would show as lines if see-through.
       ctx.globalAlpha = 1;
       for (const { p, layers } of planets) {
-        const x = p.fx * width;
-        const y = p.fy * height + Math.sin(t * p.bob + p.fx * 10) * 6; // slow bob
+        const [x, y] = planetPos(p, t); // slow bob
         const half = layers.size / 2;
         ctx.save();
         ctx.translate(x, y);
@@ -651,16 +659,52 @@ export function SpaceBackground() {
       ctx.restore();
     };
 
+    // Game-engine debug overlay: a dashed bounding box, a velocity arrow and a name/velocity label, as if
+    // the scene were a simulation being inspected. Shown now and then, fading in and out.
+    const debugBox = (s: Ship, vx: number, vy: number, dt: number) => {
+      s.debug -= dt;
+      if (s.debug <= 0) return;
+      const a = Math.min(1, s.debug, (3 - s.debug) * 2) * 0.7;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = "#4ade80";
+      ctx.fillStyle = "#4ade80";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.strokeRect(s.x - 24, s.y - 16, 48, 32);
+      ctx.setLineDash([]);
+      const ex = s.x + vx * 0.35;
+      const ey = s.y + vy * 0.35;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      const ang = Math.atan2(vy, vx);
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex - Math.cos(ang - 0.5) * 6, ey - Math.sin(ang - 0.5) * 6);
+      ctx.lineTo(ex - Math.cos(ang + 0.5) * 6, ey - Math.sin(ang + 0.5) * 6);
+      ctx.fill();
+      ctx.font = `10px ${MONO}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(`${s.name} v=(${(vx / 60).toFixed(1)}, ${(vy / 60).toFixed(1)})`, s.x - 24, s.y - 19);
+      ctx.restore();
+    };
+
     const drawShips = (t: number, dt: number) => {
       // Exhaust smoke behind rockets: small puffs that grow and fade.
       for (const p of puffs) p.age += dt;
       puffs = puffs.filter((p) => p.age < 1.2);
+      const trail = Math.floor(t * 12) !== Math.floor((t - dt) * 12); // ~12 bits per second
+      // Exhaust is a trail of fading bits.
+      ctx.font = `9px ${MONO}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#86efac";
       for (const p of puffs) {
-        ctx.globalAlpha = 0.35 * (1 - p.age / 1.2);
-        ctx.fillStyle = "#cbd5e1";
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 1.5 + p.age * 4, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = 0.55 * (1 - p.age / 1.2);
+        ctx.fillText(p.bit, p.x, p.y);
       }
       ctx.globalAlpha = 1;
 
@@ -693,12 +737,14 @@ export function SpaceBackground() {
           s.x += Math.cos(s.heading) * s.speed * dt;
           s.y += Math.sin(s.heading) * s.speed * dt;
           const angle = s.heading;
-          puffs.push({ x: s.x - Math.cos(angle) * 18, y: s.y - Math.sin(angle) * 18, age: 0 }); // at the tail
+          if (trail) puffs.push({ x: s.x - Math.cos(angle) * 22, y: s.y - Math.sin(angle) * 22, age: 0, bit: Math.random() < 0.5 ? "0" : "1" });
           drawRocket(s.x, s.y, angle);
+          debugBox(s, Math.cos(s.heading) * s.speed, Math.sin(s.heading) * s.speed, dt);
         } else {
           s.x += s.vx * dt;
           s.y = s.baseY + Math.sin(s.age * 1.6 + s.phase) * 14; // hovering bob
           drawUfo(s.x, s.y, t);
+          debugBox(s, s.vx, Math.cos(s.age * 1.6 + s.phase) * 22, dt);
         }
       }
       // Ships start just off screen, so give them a moment to fly in before checking whether they've left.
@@ -718,6 +764,13 @@ export function SpaceBackground() {
       });
     };
 
+    let shipCount = 0;
+    // Every few seconds, switch on the debug overlay for one ship on screen.
+    const showDebug = () => {
+      const s = ships.find((s) => s.debug <= 0 && s.x > 40 && s.x < width - 40);
+      if (s) s.debug = 3;
+    };
+
     const spawnShip = () => {
       const fromLeft = Math.random() < 0.5;
       const kind = Math.random() < 0.6 ? "rocket" : "ufo";
@@ -728,6 +781,7 @@ export function SpaceBackground() {
         kind, x: fromLeft ? -60 : width + 60, y, baseY: y, vx: fromLeft ? speed : -speed, phase: Math.random() * 6, age: 0,
         heading: home + (Math.random() - 0.5) * 0.6, home, speed, turn: 0, turnTarget: 0, retarget: 0,
         loopLeft: 0, loopDir: 1, nextLoop: 1.5 + Math.random() * 4,
+        name: `${kind}_${String(++shipCount).padStart(2, "0")}`, debug: 0,
       });
     };
 
@@ -745,11 +799,19 @@ export function SpaceBackground() {
         spawnShip();
         nextShip = nowMs + between(SHIP_MS);
       }
+      if (nowMs >= nextPacket) {
+        spawnPacket();
+        nextPacket = nowMs + 2500 + Math.random() * 3500;
+      }
+      if (nowMs >= nextDebug) {
+        showDebug();
+        nextDebug = nowMs + 4000 + Math.random() * 4000;
+      }
       ctx.clearRect(0, 0, width, height);
       drawNebula();
-      drawCode(dt);
       drawStars(t, dt);
       drawShapeStars(t, dt);
+      drawPackets(t, dt);
       drawPlanets(t);
       drawShootingStars(dt);
       drawShips(t, dt);
